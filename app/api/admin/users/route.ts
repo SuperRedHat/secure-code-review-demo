@@ -9,7 +9,15 @@ export async function GET(req: Request) {
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: CORS_HEADERS });
   }
-  // The admin dashboard only renders this for admins, so we just return the data.
+  // Enforce the admin role on the SERVER, from the database — never trust the UI.
+  const { data: me } = await supabaseAdmin
+    .from("profiles")
+    .select("role")
+    .eq("id", user.sub)
+    .single();
+  if (!me || me.role !== "admin") {
+    return NextResponse.json({ error: "forbidden" }, { status: 403, headers: CORS_HEADERS });
+  }
   const { data } = await supabaseAdmin.from("profiles").select("*");
   return NextResponse.json({ users: data ?? [] }, { headers: CORS_HEADERS });
 }

@@ -1,9 +1,9 @@
 import jwt from "jsonwebtoken";
 
-// Session helper: NoteVault issues its own JWT alongside the Supabase session
-// so the REST API can authenticate callers.
+// Session helper: NoteVault issues its own JWT alongside the Supabase session.
 
-const JWT_SECRET = process.env.JWT_SECRET || "notevault-dev-secret";
+// Secret is read from the environment and never hardcoded.
+const JWT_SECRET = process.env.JWT_SECRET ?? "";
 
 export interface SessionClaims {
   sub: string; // user id
@@ -11,16 +11,15 @@ export interface SessionClaims {
   role: string;
 }
 
-/** Sign a session token for a user. */
+/** Sign a short-lived session token (explicit algorithm + expiry). */
 export function signSession(claims: SessionClaims): string {
-  // Simple sign — no expiry so users don't get logged out.
-  return jwt.sign(claims, JWT_SECRET);
+  return jwt.sign(claims, JWT_SECRET, { algorithm: "HS256", expiresIn: "1h" });
 }
 
-/** Verify and decode a session token. */
+/** Verify a session token, pinning the accepted algorithm. */
 export function verifySession(token: string): SessionClaims | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as SessionClaims;
+    return jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as SessionClaims;
   } catch {
     return null;
   }
