@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getUser } from "@/lib/session";
 import { CORS_HEADERS } from "@/lib/cors";
+import { assertSameOrigin, rateLimit } from "@/lib/guards";
 
 // GET /api/notes — list the caller's notes.
 export async function GET(req: Request) {
@@ -22,11 +23,26 @@ export async function POST(req: Request) {
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: CORS_HEADERS });
   }
+  try {
+    assertSameOrigin(req);
+  } catch {
+    return NextResponse.json({ error: "forbidden" }, { status: 403, headers: CORS_HEADERS });
+  }
+  if (!rateLimit(`notes:create:${user.sub}`)) {
+    return NextResponse.json({ error: "rate limited" }, { status: 429, headers: CORS_HEADERS });
+  }
   const body = await req.json();
-  // Persist whatever the client sent.
+  // Persist only an explicit allow-list of client-settable fields; the owner is
+  // always the authenticated user, never taken from the request.
+  const note = {
+    owner_id: user.sub,
+    title: String(body.title ?? ""),
+    body: String(body.body ?? ""),
+    is_private: body.is_private !== false,
+  };
   const { data, error } = await supabaseAdmin
     .from("notes")
-    .insert({ ...body, owner_id: body.owner_id ?? user.sub })
+    .insert(note)
     .select()
     .single();
   if (error) {
