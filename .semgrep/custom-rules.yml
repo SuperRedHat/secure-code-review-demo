@@ -1,0 +1,158 @@
+# NoteVault secure-code-review rules.
+#
+# Each rule maps 1:1 to a finding in report/REMEDIATION-REPORT.md, so the SAST
+# gate is reproducible and traceable. Classes a scanner cannot infer
+# (function-level admin authz, CSRF, rate-limiting) are covered by MANUAL review
+# in the report, not here.
+
+rules:
+  # ---------------------------------------------------------------- F-03 IDOR
+  - id: notevault-idor-note-by-id
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      A note is read or modified by `id` with no owner scoping. Any authenticated
+      user can access another user's note (IDOR). Scope the query by the owning
+      principal (e.g. .eq("owner_id", user.sub)) or enforce Supabase RLS.
+    metadata:
+      finding: F-03
+      owasp: "A01:2021 - Broken Access Control"
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+    patterns:
+      - pattern-either:
+          - pattern: $C.from("notes").select(...).eq("id", $ID).single()
+          - pattern: $C.from("notes").update(...).eq("id", $ID).select(...).single()
+          - pattern: $C.from("notes").delete().eq("id", $ID)
+
+  # ---------------------------------------------------------------- F-05 SSRF
+  - id: notevault-ssrf-follow-redirects
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Server-side fetch of a caller-supplied URL that follows redirects with no
+      host allow-list. An attacker can reach internal services / cloud metadata
+      (169.254.169.254). Validate the host against an allow-list and block
+      private / link-local ranges before fetching.
+    metadata:
+      finding: F-05
+      owasp: "A10:2021 - Server-Side Request Forgery"
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    pattern: 'fetch($URL, { redirect: "follow" })'
+
+  # ---------------------------------------------------------------- F-06 XSS
+  - id: notevault-xss-dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Untrusted content is rendered via dangerouslySetInnerHTML, enabling stored
+      XSS. Render as text, or sanitize with a vetted allow-list sanitizer.
+    metadata:
+      finding: F-06
+      owasp: "A03:2021 - Injection"
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+    pattern-regex: 'dangerouslySetInnerHTML'
+
+  # ------------------------------------------------------ F-07 Mass assignment
+  - id: notevault-mass-assignment-spread-body
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      The request body is spread directly into a database write. A caller can set
+      server-controlled fields (owner_id, is_private, role). Persist an explicit
+      allow-list of client-settable fields instead.
+    metadata:
+      finding: F-07
+      owasp: "A01:2021 - Broken Access Control"
+      cwe: "CWE-915: Improperly Controlled Modification of Object Attributes"
+    pattern-regex: '\.(insert|update)\(\s*\{\s*\.\.\.'
+
+  # ----------------------------------------------------- F-08 Weak random token
+  - id: notevault-insecure-random-token
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Math.random() is not cryptographically secure and must not be used to mint
+      tokens/secrets. Use crypto.randomBytes / crypto.randomUUID.
+    metadata:
+      finding: F-08
+      owasp: "A02:2021 - Cryptographic Failures"
+      cwe: "CWE-330: Use of Insufficiently Random Values"
+    pattern: Math.random()
+
+  # ------------------------------------------------------------ F-08 Weak hash
+  - id: notevault-weak-hash
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      MD5/SHA-1 are broken for security use. Use SHA-256+ (or an HMAC / a password
+      hash like argon2id for secrets).
+    metadata:
+      finding: F-08
+      owasp: "A02:2021 - Cryptographic Failures"
+      cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+    patterns:
+      - pattern-either:
+          - pattern: createHash("md5")
+          - pattern: createHash("sha1")
+
+  # ----------------------------------------------------------- F-09 Insecure JWT
+  - id: notevault-jwt-no-expiration
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      jwt.sign() is called with no options, so the token never expires and the
+      verifying side accepts any algorithm. Set { algorithm: "HS256", expiresIn }
+      and verify with an explicit algorithms allow-list.
+    metadata:
+      finding: F-09
+      owasp: "A02:2021 - Cryptographic Failures"
+      cwe: "CWE-347: Improper Verification of Cryptographic Signature"
+    patterns:
+      - pattern: $JWT.sign($PAYLOAD, $SECRET)
+      - pattern-not: $JWT.sign($PAYLOAD, $SECRET, $OPTS)
+
+  # -------------------------------------------------- F-09/F-01 Hardcoded secret
+  - id: notevault-hardcoded-secret-fallback
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      A secret is hardcoded as an env fallback, so it ships in the bundle / git
+      history. Read it from the environment and fail closed if missing; never
+      hardcode keys.
+    metadata:
+      finding: F-09
+      owasp: "A07:2021 - Identification and Authentication Failures"
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+    pattern-regex: 'process\.env\.[A-Za-z_]*(SECRET|KEY|TOKEN|PASSWORD)[A-Za-z_]*\s*\|\|\s*"[^"]+"'
+
+  # ------------------------------------------------------------- F-10 Wide CORS
+  - id: notevault-wide-open-cors
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Access-Control-Allow-Origin is the wildcard "*", exposing the authenticated
+      API to any origin. Reflect only an allow-list of trusted origins.
+    metadata:
+      finding: F-10
+      owasp: "A05:2021 - Security Misconfiguration"
+      cwe: "CWE-942: Permissive Cross-domain Policy with Untrusted Domains"
+    pattern-regex: '"Access-Control-Allow-Origin":\s*"\*"'
+
+  # ------------------------------------------------------- F-02 Supabase RLS off
+  - id: notevault-supabase-rls-disabled
+    languages: [generic]
+    severity: ERROR
+    paths:
+      include: ["*.sql"]
+    message: >
+      Row-Level Security is disabled (or a permissive USING (true) policy is used),
+      so any role can read/write every tenant's rows. Enable RLS and add
+      owner-scoped policies.
+    metadata:
+      finding: F-02
+      owasp: "A01:2021 - Broken Access Control"
+      cwe: "CWE-285: Improper Authorization"
+    patterns:
+      - pattern-either:
+          - pattern-regex: 'disable row level security'
+          - pattern-regex: 'using\s*\(\s*true\s*\)'

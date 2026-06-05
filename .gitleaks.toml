@@ -1,0 +1,23 @@
+title = "NoteVault gitleaks config"
+
+# Start from gitleaks' built-in rules (JWT, generic API keys, cloud keys, …)
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic, non-secret demo fixtures"
+# These files hold placeholders / fake IDs / documentation, not real secrets.
+paths = [
+  '''\.env\.example$''',
+  '''supabase/seed\.sql$''',
+  '''report/.*''',
+  '''README\.md$''',
+  '''node_modules/.*''',
+  '''\.next/.*''',
+  '''\.git/.*''',
+]
+# Belt-and-suspenders: never treat the example/empty env names as leaks.
+regexes = [
+  '''NEXT_PUBLIC_SUPABASE_URL=$''',
+  '''NEXT_PUBLIC_SUPABASE_ANON_KEY=$''',
+]

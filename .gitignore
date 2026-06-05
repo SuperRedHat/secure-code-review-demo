@@ -32,3 +32,6 @@ gitleaks-report.json
 
 # typescript
 *.tsbuildinfo
+
+# intermediate report render (the .md and .pdf are the committed deliverables)
+report/REMEDIATION-REPORT.html
