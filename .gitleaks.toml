@@ -14,6 +14,7 @@ paths = [
   '''README\.md$''',
   '''node_modules/.*''',
   '''\.next/.*''',
+  '''\.git/.*''',
 ]
 # Belt-and-suspenders: never treat the example/empty env names as leaks.
 regexes = [

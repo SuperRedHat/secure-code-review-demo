@@ -1,0 +1,72 @@
+name: security-audit
+
+# Identical on the `vulnerable` and `hardened` branches — only the code differs,
+# so the branch badge tells the whole story (red on vulnerable, green on hardened).
+# Three gating scanners (SAST + secrets + dependencies) + a load-bearing gate.
+
+on:
+  push:
+    branches: [vulnerable, hardened, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: SAST (Semgrep, OWASP/CWE rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Semgrep custom rules (fails on any finding)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.164.0 \
+            semgrep scan --config .semgrep/custom-rules.yml \
+            --error --metrics=off \
+            --sarif --output semgrep.sarif \
+            --exclude node_modules --exclude .next .
+      - name: Upload Semgrep SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: ignore
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run gitleaks on the working tree
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.30.1 \
+            detect --no-git --source=/repo -c /repo/.gitleaks.toml \
+            --no-banner --redact -v
+
+  sca:
+    name: Dependencies (npm audit + Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm ci
+      - name: npm audit — fail on CRITICAL in production deps
+        run: npm audit --omit=dev --audit-level=critical
+      - name: Trivy filesystem scan (informational cross-check)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo aquasec/trivy:latest \
+            fs --scanners vuln --severity HIGH,CRITICAL \
+            --exit-code 0 --no-progress /repo
+
+  gate-is-load-bearing:
+    name: Security gate
+    needs: [sast, secrets, sca]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All scanners executed and passed
+        run: echo "SAST + secret scan + dependency audit all green — gate is load-bearing."
