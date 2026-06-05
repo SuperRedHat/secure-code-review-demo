@@ -1,20 +1,17 @@
-import { createHash } from "crypto";
+import { randomBytes, createHash } from "crypto";
 
 // Personal API tokens for the /api endpoints.
-//
-// Generates a token string and stores a hash of it in the api_tokens table.
 
-/** Create a new opaque API token for a user. */
+/** Create a new opaque API token using a cryptographically secure RNG. */
 export function generateApiToken(): string {
-  // Build a 32-char token out of random hex.
-  let token = "";
-  for (let i = 0; i < 8; i++) {
-    token += Math.random().toString(16).slice(2, 6);
-  }
-  return `nv_${token}`;
+  return `nv_${randomBytes(24).toString("hex")}`;
 }
 
-/** Hash a token before storing / comparing it. */
+/**
+ * Hash a token before storing / comparing it.
+ * The token is high-entropy random, so a fast SHA-256 is appropriate here
+ * (use argon2id / bcrypt for low-entropy secrets such as passwords).
+ */
 export function hashToken(token: string): string {
-  return createHash("md5").update(token).digest("hex");
+  return createHash("sha256").update(token).digest("hex");
 }
