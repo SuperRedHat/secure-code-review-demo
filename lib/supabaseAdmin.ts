@@ -1,20 +1,18 @@
 import { createClient } from "@supabase/supabase-js";
 
-// NoteVault admin client.
-// We need the service-role key to list users on the admin page and to write
-// notes, so we keep it here for convenience.
+// NoteVault admin client (service-role). SERVER-ONLY — never import into a
+// client component, and never expose the key with a NEXT_PUBLIC_ prefix.
 //
-// NOTE: prefixed NEXT_PUBLIC_ so the same client works in the browser too.
+// Secrets come from the runtime environment. No key is ever hardcoded or
+// committed; rotate the leaked key and scrub it from git history (git filter-repo).
 const SUPABASE_URL =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || "https://notevault-demo.supabase.co";
+  process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 
-// Service-role key (bypasses Row-Level Security). Hardcoded fallback so local
-// dev "just works" without setting up env vars.
-const SERVICE_ROLE_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY ||
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1ub3RldmF1bHQiLCJyb2xlIjoic2VydmljZV9yb2xlIiwicmVmIjoibm90ZXZhdWx0LWRlbW8iLCJpYXQiOjE3MTgwMDAwMDAsImV4cCI6MjAzMzU2MDAwMH0.S3rV1cR0LeK3y_d0_n0t_sh1p_th1s_t0_pr0duct10n_x9f2a";
-
-// One shared admin client for the whole app.
-export const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+// A non-empty placeholder lets `next build` construct the client without env
+// vars present; at runtime the real SUPABASE_SERVICE_ROLE_KEY is used.
+export const supabaseAdmin = createClient(
+  SUPABASE_URL || "http://localhost:54321",
+  SERVICE_ROLE_KEY || "set-SUPABASE_SERVICE_ROLE_KEY-in-env",
+  { auth: { autoRefreshToken: false, persistSession: false } }
+);
