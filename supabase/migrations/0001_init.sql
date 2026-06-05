@@ -32,15 +32,34 @@ create table if not exists public.api_tokens (
   created_at timestamptz not null default now()
 );
 
--- Row-Level Security.
--- Disabled for now so the app and the admin dashboard can read everything
--- without fighting policies. We'll lock it down later.
-alter table public.profiles   disable row level security;
-alter table public.notes      disable row level security;
-alter table public.shares     disable row level security;
-alter table public.api_tokens disable row level security;
+-- Row-Level Security: ON, with owner-scoped policies so the database enforces
+-- multi-tenant isolation even if an application query forgets to.
+alter table public.profiles   enable row level security;
+alter table public.notes      enable row level security;
+alter table public.shares     enable row level security;
+alter table public.api_tokens enable row level security;
 
--- (If you prefer RLS "on" but permissive, this is what the app shipped with:)
--- alter table public.notes enable row level security;
--- create policy "notes are readable" on public.notes for select using (true);
--- create policy "notes are writable" on public.notes for all using (true) with check (true);
+create policy "profiles: self read" on public.profiles
+  for select using (id = auth.uid());
+
+create policy "notes: owner full access" on public.notes
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+create policy "notes: shared-with read" on public.notes
+  for select using (
+    exists (
+      select 1 from public.shares s
+      where s.note_id = public.notes.id and s.shared_with = auth.uid()
+    )
+  );
+
+create policy "shares: owner manages" on public.shares
+  for all using (
+    exists (
+      select 1 from public.notes n
+      where n.id = note_id and n.owner_id = auth.uid()
+    )
+  );
+
+create policy "api_tokens: owner full access" on public.api_tokens
+  for all using (owner_id = auth.uid()) with check (owner_id = auth.uid());
